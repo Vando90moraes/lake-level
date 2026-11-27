@@ -133,6 +133,29 @@ let historyDays = [];   // [{date:'2026-11-25', level:489.15}]
 let currentLevel = null;
 let historyChart = null, forecastChart = null;
 
+/* Horizontal pool lines, drawn on both charts (registered the documented way). */
+const poolLinesPlugin = {
+  id: "poolLines",
+  afterDraw(c) {
+    if (!c.chartArea || !c.scales.y) return;
+    const y = v => c.scales.y.getPixelForValue(v);
+    const ctx = c.ctx, left = c.chartArea.left, right = c.chartArea.right;
+    ctx.save(); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.2; ctx.font = "11px sans-serif";
+    ctx.strokeStyle = "#2e8b57"; ctx.fillStyle = "#2e8b57";
+    ctx.beginPath(); ctx.moveTo(left, y(SUMMER_POOL)); ctx.lineTo(right, y(SUMMER_POOL)); ctx.stroke();
+    ctx.fillText("Summer pool 490 ft", left + 6, y(SUMMER_POOL) - 5);
+    ctx.strokeStyle = "#5b7fa6"; ctx.fillStyle = "#5b7fa6";
+    ctx.beginPath(); ctx.moveTo(left, y(WINTER_POOL)); ctx.lineTo(right, y(WINTER_POOL)); ctx.stroke();
+    ctx.fillText("Winter pool 483 ft", left + 6, y(WINTER_POOL) - 5);
+    ctx.restore();
+  }
+};
+/* Surface any page error in the status line so a failure is visible, not silent. */
+window.addEventListener("error", e => {
+  const s = document.getElementById("status");
+  if (s) s.innerHTML = '<span class="warn">⚠️ Page error: ' + (e.message || "unknown") + '</span>';
+});
+
 /* ---------- helpers ---------- */
 const $ = id => document.getElementById(id);
 const fmtDate = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-US",
@@ -233,27 +256,9 @@ function drawHistory() {
     options: { responsive: true, maintainAspectRatio: false,
       scales: { y: { suggestedMin: Math.min(...data, WINTER_POOL) - .3, suggestedMax: Math.max(...data, SUMMER_POOL) + .3,
         ticks: { callback: v => v.toFixed(1) } } },
-      plugins: { legend: { display: false } } }
+      plugins: { legend: { display: false } } },
+    plugins: [poolLinesPlugin]
   });
-  // pool lines drawn as a second dataset trick: use annotation-free horizontal lines via plugin
-  drawPoolLines(historyChart, labels);
-}
-function drawPoolLines(chart, labels) {
-  const plugin = { id: "poolLines", afterDraw(c) {
-    const y = v => c.scales.y.getPixelForValue(v);
-    const ctx = c.ctx, left = c.chartArea.left, right = c.chartArea.right;
-    ctx.save(); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.2; ctx.font = "11px sans-serif";
-    ctx.strokeStyle = "#2e8b57"; ctx.fillStyle = "#2e8b57";
-    ctx.beginPath(); ctx.moveTo(left, y(SUMMER_POOL)); ctx.lineTo(right, y(SUMMER_POOL)); ctx.stroke();
-    ctx.fillText("Summer pool 490 ft", left + 6, y(SUMMER_POOL) - 5);
-    ctx.strokeStyle = "#5b7fa6"; ctx.fillStyle = "#5b7fa6";
-    ctx.beginPath(); ctx.moveTo(left, y(WINTER_POOL)); ctx.lineTo(right, y(WINTER_POOL)); ctx.stroke();
-    ctx.fillText("Winter pool 483 ft", left + 6, y(WINTER_POOL) - 5);
-    ctx.restore();
-  }};
-  chart.config.plugins = chart.config.plugins || [];
-  chart.config.plugins.push(plugin);
-  chart.update();
 }
 function drawForecast() {
   const outflow = parseFloat($("in-outflow").value) || 0;
@@ -279,9 +284,9 @@ function drawForecast() {
     options: { responsive: true, maintainAspectRatio: false,
       scales: { y: { suggestedMin: Math.min(...levels, WINTER_POOL) - .3, suggestedMax: Math.max(...levels, SUMMER_POOL) + .3,
         ticks: { callback: v => v.toFixed(1) } } },
-      plugins: { legend: { display: false } } }
+      plugins: { legend: { display: false } } },
+    plugins: [poolLinesPlugin]
   });
-  drawPoolLines(forecastChart, labels);
   $("forecast-table").querySelector("tbody").innerHTML = rows.map((r, i) => {
     const d = new Date(today.getTime() + (i + 1) * 864e5);
     const ds = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Chicago" });
@@ -326,7 +331,9 @@ function updateStatus(outAvg, inAvg) {
     currentLevel = historyDays[historyDays.length - 1].level;
     $("status").innerHTML = '<span class="warn">⚠️ Live USACE data did not load — showing saved readings through Nov 27. Check connection and reload.</span>';
   }
-  drawHistory();
+  try { drawHistory(); } catch (e) { $("status").innerHTML = '<span class="warn">⚠️ History chart failed to draw: ' + e.message + '</span>'; }
+  /* Fill the summary cards first, so they never depend on the charts. */
+  updateStatus(null, null);
   let flows = { outAvg: null, inAvg: null };
   if (live) { try { flows = await loadFlows(); } catch (e) { /* keep defaults */ } }
   updateStatus(flows.outAvg, flows.inAvg);
@@ -350,7 +357,7 @@ function updateStatus(outAvg, inAvg) {
     n.style.display = "block";
     n.innerHTML = "⚠️ Rain forecast did not load — type the expected rain (inches) for the next 3 days yourself.";
   }
-  drawForecast();
+  try { drawForecast(); } catch (e) { $("status").innerHTML = '<span class="warn">⚠️ Forecast failed to draw: ' + e.message + '</span>'; }
   ["in-outflow", "in-inflow", "in-rain1", "in-rain2", "in-rain3", "in-rainfactor"]
     .forEach(id => $(id).addEventListener("input", drawForecast));
 })();
