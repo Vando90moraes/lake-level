@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>J. Percy Priest Lake — Elm Hill Marina</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; background: #f2f6fb; color: #1c2b3a; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 16px; }
+  header { background: #1f5fa8; color: #fff; border-radius: 12px; padding: 20px 22px; margin-bottom: 16px; }
+  header h1 { margin: 0 0 4px; font-size: 24px; }
+  header p { margin: 0; opacity: .9; font-size: 14px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card { background: #fff; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .card .label { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #6b7d90; }
+  .card .value { font-size: 26px; font-weight: 700; margin-top: 2px; }
+  .card .sub { font-size: 13px; color: #55677a; margin-top: 2px; }
+  .down { color: #b3261e; } .up { color: #1e7b34; }
+  section { background: #fff; border-radius: 12px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  section h2 { margin: 0 0 4px; font-size: 19px; }
+  section p.hint { margin: 0 0 12px; color: #55677a; font-size: 14px; }
+  .chart-box { position: relative; height: 300px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px; }
+  th, td { padding: 7px 8px; text-align: right; border-bottom: 1px solid #e3eaf1; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: #eef4fb; color: #1f5fa8; }
+  .inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 12px 0; }
+  .inputs label { display: block; font-size: 13px; color: #55677a; margin-bottom: 4px; }
+  .inputs input { width: 100%; padding: 9px 10px; font-size: 16px; border: 1px solid #c4d2df; border-radius: 8px; }
+  .note { background: #eef4fb; border: 1px solid #c4d8ec; border-radius: 8px; padding: 12px 14px; font-size: 14px; line-height: 1.5; }
+  .note b { color: #1f5fa8; }
+  footer { text-align: center; color: #6b7d90; font-size: 13px; padding: 8px 0 20px; line-height: 1.6; }
+  #status { font-size: 13px; color: #55677a; margin-top: 8px; }
+  .warn { color: #8a5a00; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>🌊 J. Percy Priest Lake</h1>
+    <p>Elm Hill Marina &middot; Nashville, TN &middot; Live level from the U.S. Army Corps of Engineers</p>
+  </header>
+
+  <div class="cards">
+    <div class="card">
+      <div class="label">Current level</div>
+      <div class="value" id="now-level">—</div>
+      <div class="sub" id="now-time">loading…</div>
+    </div>
+    <div class="card">
+      <div class="label">vs Summer Pool (490 ft)</div>
+      <div class="value" id="now-pool">—</div>
+      <div class="sub">winter pool: 483 ft</div>
+    </div>
+    <div class="card">
+      <div class="label">Change in 24 h</div>
+      <div class="value" id="now-change">—</div>
+      <div class="sub" id="now-change-sub">—</div>
+    </div>
+    <div class="card">
+      <div class="label">Dam outflow (24 h avg)</div>
+      <div class="value" id="now-outflow">—</div>
+      <div class="sub" id="now-inflow">inflow: —</div>
+    </div>
+  </div>
+
+  <section>
+    <h2>Lake level — last 30 days</h2>
+    <p class="hint">Daily 6 AM reading, updated automatically every time this page opens. Dashed lines: summer pool 490 ft and winter pool 483 ft.</p>
+    <div class="chart-box"><canvas id="historyChart"></canvas></div>
+    <div id="status">Loading data from USACE…</div>
+  </section>
+
+  <section>
+    <h2>3-day forecast</h2>
+    <p class="hint">Estimated trend for the next 3 days, from outflow, inflow and rain. Change any number below — the chart updates. Rain forecast comes from Open-Meteo when available.</p>
+
+    <div class="inputs">
+      <div><label>Outflow (cfs)</label><input id="in-outflow" type="number" step="10" value="130"></div>
+      <div><label>Inflow (cfs) — implied from yesterday</label><input id="in-inflow" type="number" step="10" value="100"></div>
+      <div><label>Rain — day +1 (in)</label><input id="in-rain1" type="number" step="0.05" min="0" value="0"></div>
+      <div><label>Rain — day +2 (in)</label><input id="in-rain2" type="number" step="0.05" min="0" value="0"></div>
+      <div><label>Rain — day +3 (in)</label><input id="in-rain3" type="number" step="0.05" min="0" value="0"></div>
+      <div><label>Rain rule (ft per inch)</label><input id="in-rainfactor" type="number" step="0.1" min="0" value="1.0"></div>
+    </div>
+    <div id="rain-note" class="note" style="display:none"></div>
+
+    <div class="chart-box"><canvas id="forecastChart"></canvas></div>
+    <table id="forecast-table">
+      <thead><tr><th>Day</th><th>Rain (in)</th><th>Δ from flow (in)</th><th>Δ from rain (in)</th><th>Total Δ (in)</th><th>Forecast level (ft)</th></tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <div class="note" style="margin-top:14px">
+      <b>How the forecast works</b><br>
+      • <b>Flow:</b> 1 cfs running for 24 hours = 1.98 acre-feet of water. The lake has 14,200 surface acres at summer pool (USACE), so each day the level moves by (inflow − outflow) × 1.98 ÷ 14,200 feet. Example: 4,500 cfs going out with no inflow drops the lake about 7.5 inches in one day.<br>
+      • <b>Inflow:</b> the USACE inflow number jumps around a lot, so the page starts from the inflow <i>implied by yesterday's actual level change</i> — what must have come in, given the outflow and how much the lake really moved. You can change it.<br>
+      • <b>Rain:</b> 1 inch of rain raises the lake about 1 foot. That is the marina rule of thumb: rain over the 865 sq mi Stones River watershed — with roughly 30% running off into the lake — adds up to about 1 foot per inch.<br>
+      • This is an <b>estimate</b>, not an official forecast. The Corps can change releases at any time, and rain takes a day or two to drain in from the whole watershed.
+    </div>
+  </section>
+
+  <footer>
+    Data: USACE CWMS Data API (station JPHT1) &middot; Rain forecast: Open-Meteo<br>
+    Summer pool 490 ft &middot; Winter pool 483 ft &middot; Page updates itself on every visit — no daily work needed.
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* ---------- constants ---------- */
+const USACE = "https://cwms-data.usace.army.mil/cwms-data/timeseries";
+const LEVEL_SERIES = "JPHT1-J_PERCY_PRIEST.Elev-Pool.Inst.1Hour.0.dcp-rev";
+const OUTFLOW_SERIES = "JPHT1-J_PERCY_PRIEST.Flow.Ave.1Hour.1Hour.man-rev";
+const INFLOW_SERIES = "JPHT1-J_PERCY_PRIEST.Flow-In.Ave.1Hour.1Hour.man-rev";
+const LAKE_ACRES = 14200;          // surface acres at summer pool (USACE)
+const ACFT_PER_CFS_DAY = 1.9835;   // 1 cfs for 24 h = 1.9835 acre-feet
+const SUMMER_POOL = 490, WINTER_POOL = 483;
+/* Fallback if the live API is unreachable: verified 6 AM readings, Nov 11–27 2026 */
+const SEED = [
+  ["2026-11-11", 490.54], ["2026-11-12", 490.52], ["2026-11-13", 490.52],
+  ["2026-11-14", 490.50], ["2026-11-15", 490.50], ["2026-11-16", 490.48],
+  ["2026-11-17", 490.47], ["2026-11-18", 490.46], ["2026-11-19", 490.41],
+  ["2026-11-20", 490.35], ["2026-11-21", 490.23], ["2026-11-22", 489.93],
+  ["2026-11-23", 489.90], ["2026-11-24", 489.69], ["2026-11-25", 489.15],
+  ["2026-11-26", 488.95], ["2026-11-27", 488.95]
+];
+
+let historyDays = [];   // [{date:'2026-11-25', level:489.15}]
+let currentLevel = null;
+let historyChart = null, forecastChart = null;
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const fmtDate = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-US",
+  { month: "short", day: "numeric", timeZone: "America/Chicago" });
+const fmtSigned = (v, d=1) => (v >= 0 ? "+" : "") + v.toFixed(d);
+
+async function fetchJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+function usaceURL(series, begin, end) {
+  return `${USACE}?name=${series}&office=LRN&unit=EN&begin=${encodeURIComponent(begin)}&end=${encodeURIComponent(end)}`;
+}
+/* Pick the reading nearest 12:00 UTC (= 6 AM CST) for each UTC date. */
+function dailySixAM(values) {
+  const byDay = {};
+  for (const [ms, v, q] of values) {
+    if (q !== 0 || v == null) continue;
+    const d = new Date(ms);
+    const day = d.toISOString().slice(0, 10);
+    const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
+    const dist = Math.abs(mins - 720);
+    if (!byDay[day] || dist < byDay[day].dist) byDay[day] = { dist, level: v };
+  }
+  return Object.keys(byDay).sort().map(day => ({ date: day, level: +byDay[day].level.toFixed(2) }));
+}
+function avg24h(values) {
+  const good = values.filter(v => v[2] === 0 && v[1] != null).map(v => v[1]);
+  if (!good.length) return null;
+  return good.reduce((a, b) => a + b, 0) / good.length;
+}
+
+/* ---------- load history (last 30 days, 2 chunks: API caps at 500 values) ---------- */
+async function loadHistory() {
+  const now = new Date();
+  const iso = d => d.toISOString();
+  const end = iso(now);
+  const mid = iso(new Date(now - 15 * 864e5));
+  const begin = iso(new Date(now - 30 * 864e5));
+  const [a, b] = await Promise.all([
+    fetchJSON(usaceURL(LEVEL_SERIES, begin, mid)),
+    fetchJSON(usaceURL(LEVEL_SERIES, mid, end))
+  ]);
+  const days = dailySixAM([...(a.values || []), ...(b.values || [])]);
+  if (days.length < 5) throw new Error("too few readings");
+  historyDays = days;
+  currentLevel = days[days.length - 1].level;
+  return days;
+}
+
+/* ---------- load flows (24 h averages) ---------- */
+async function loadFlows() {
+  const now = new Date();
+  const iso = d => d.toISOString();
+  const begin = iso(new Date(now - 24 * 3600e3)), end = iso(now);
+  const [o, i] = await Promise.all([
+    fetchJSON(usaceURL(OUTFLOW_SERIES, begin, end)).catch(() => null),
+    fetchJSON(usaceURL(INFLOW_SERIES, begin, end)).catch(() => null)
+  ]);
+  const outAvg = o ? avg24h(o.values || []) : null;
+  const inAvg = i ? avg24h(i.values || []) : null;
+  return { outAvg, inAvg };
+}
+
+/* ---------- load rain forecast (Open-Meteo, inches, next 3 days) ---------- */
+async function loadRain() {
+  const url = "https://api.open-meteo.com/v1/forecast?latitude=36.13&longitude=-86.63"
+    + "&daily=precipitation_sum&precipitation_unit=inch&timezone=America%2FChicago&forecast_days=4";
+  const d = await fetchJSON(url);
+  if (!d.daily || !Array.isArray(d.daily.precipitation_sum)) throw new Error("bad rain data");
+  return d.daily.precipitation_sum.slice(1, 4).map(v => +(v ?? 0).toFixed(2)); // skip today
+}
+
+/* ---------- forecast math ---------- */
+function forecastLevels(startLevel, outflow, inflow, rains, rainFactor) {
+  const dFlowFt = (inflow - outflow) * ACFT_PER_CFS_DAY / LAKE_ACRES;
+  let level = startLevel;
+  return rains.map(rain => {
+    const dRainFt = rain * rainFactor;
+    level = +(level + dFlowFt + dRainFt).toFixed(2);
+    return { rain, dFlowIn: +(dFlowFt * 12).toFixed(2), dRainIn: +(dRainFt * 12).toFixed(2),
+             totalIn: +((dFlowFt + dRainFt) * 12).toFixed(2), level };
+  });
+}
+
+/* ---------- charts ---------- */
+function drawHistory() {
+  const labels = historyDays.map(d => fmtDate(d.date));
+  const data = historyDays.map(d => d.level);
+  if (historyChart) historyChart.destroy();
+  historyChart = new Chart($("historyChart"), {
+    type: "line",
+    data: { labels, datasets: [{
+      label: "Level (ft MSL)", data, borderColor: "#1f5fa8", backgroundColor: "rgba(31,95,168,.08)",
+      fill: true, tension: .25, pointRadius: 2, borderWidth: 2
+    }]},
+    options: { responsive: true, maintainAspectRatio: false,
+      scales: { y: { suggestedMin: Math.min(...data, WINTER_POOL) - .3, suggestedMax: Math.max(...data, SUMMER_POOL) + .3,
+        ticks: { callback: v => v.toFixed(1) } } },
+      plugins: { legend: { display: false } } }
+  });
+  // pool lines drawn as a second dataset trick: use annotation-free horizontal lines via plugin
+  drawPoolLines(historyChart, labels);
+}
+function drawPoolLines(chart, labels) {
+  const plugin = { id: "poolLines", afterDraw(c) {
+    const y = v => c.scales.y.getPixelForValue(v);
+    const ctx = c.ctx, left = c.chartArea.left, right = c.chartArea.right;
+    ctx.save(); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.2; ctx.font = "11px sans-serif";
+    ctx.strokeStyle = "#2e8b57"; ctx.fillStyle = "#2e8b57";
+    ctx.beginPath(); ctx.moveTo(left, y(SUMMER_POOL)); ctx.lineTo(right, y(SUMMER_POOL)); ctx.stroke();
+    ctx.fillText("Summer pool 490 ft", left + 6, y(SUMMER_POOL) - 5);
+    ctx.strokeStyle = "#5b7fa6"; ctx.fillStyle = "#5b7fa6";
+    ctx.beginPath(); ctx.moveTo(left, y(WINTER_POOL)); ctx.lineTo(right, y(WINTER_POOL)); ctx.stroke();
+    ctx.fillText("Winter pool 483 ft", left + 6, y(WINTER_POOL) - 5);
+    ctx.restore();
+  }};
+  chart.config.plugins = chart.config.plugins || [];
+  chart.config.plugins.push(plugin);
+  chart.update();
+}
+function drawForecast() {
+  const outflow = parseFloat($("in-outflow").value) || 0;
+  const inflow = parseFloat($("in-inflow").value) || 0;
+  const rains = [1, 2, 3].map(n => parseFloat($("in-rain" + n).value) || 0);
+  const rainFactor = parseFloat($("in-rainfactor").value) || 0;
+  if (currentLevel == null) return;
+  const rows = forecastLevels(currentLevel, outflow, inflow, rains, rainFactor);
+  const today = new Date();
+  const labels = ["Today"].concat(rows.map((_, i) => {
+    const d = new Date(today.getTime() + (i + 1) * 864e5);
+    return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Chicago" });
+  }));
+  const levels = [currentLevel].concat(rows.map(r => r.level));
+  if (forecastChart) forecastChart.destroy();
+  forecastChart = new Chart($("forecastChart"), {
+    type: "line",
+    data: { labels, datasets: [{
+      label: "Forecast level (ft MSL)", data: levels, borderColor: "#d97b29",
+      borderDash: [7, 4], backgroundColor: "rgba(217,123,41,.08)", fill: true,
+      tension: .2, pointRadius: 4, borderWidth: 2.5
+    }]},
+    options: { responsive: true, maintainAspectRatio: false,
+      scales: { y: { suggestedMin: Math.min(...levels, WINTER_POOL) - .3, suggestedMax: Math.max(...levels, SUMMER_POOL) + .3,
+        ticks: { callback: v => v.toFixed(1) } } },
+      plugins: { legend: { display: false } } }
+  });
+  drawPoolLines(forecastChart, labels);
+  $("forecast-table").querySelector("tbody").innerHTML = rows.map((r, i) => {
+    const d = new Date(today.getTime() + (i + 1) * 864e5);
+    const ds = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Chicago" });
+    return `<tr><td>${ds}</td><td>${r.rain.toFixed(2)}</td><td class="${r.dFlowIn < 0 ? "down" : "up"}">${fmtSigned(r.dFlowIn)}</td><td class="${r.dRainIn > 0 ? "up" : ""}">${fmtSigned(r.dRainIn)}</td><td class="${r.totalIn < 0 ? "down" : "up"}"><b>${fmtSigned(r.totalIn)}</b></td><td><b>${r.level.toFixed(2)}</b></td></tr>`;
+  }).join("");
+}
+
+/* ---------- status cards ---------- */
+function updateStatus(outAvg, inAvg) {
+  $("now-level").textContent = currentLevel.toFixed(1) + " ft";
+  const last = historyDays[historyDays.length - 1];
+  $("now-time").textContent = "6 AM reading · " + fmtDate(last.date);
+  const vsPool = currentLevel - SUMMER_POOL;
+  const poolEl = $("now-pool");
+  poolEl.textContent = fmtSigned(vsPool, 1) + " ft";
+  poolEl.className = "value " + (vsPool < 0 ? "down" : "up");
+  if (historyDays.length >= 2) {
+    const chg = (currentLevel - historyDays[historyDays.length - 2].level) * 12;
+    const chgEl = $("now-change");
+    chgEl.textContent = fmtSigned(chg, 1) + " in";
+    chgEl.className = "value " + (chg < 0 ? "down" : "up");
+    $("now-change-sub").textContent = "since yesterday's 6 AM reading";
+  }
+  if (outAvg != null) {
+    $("now-outflow").textContent = Math.round(outAvg).toLocaleString() + " cfs";
+    $("in-outflow").value = Math.round(outAvg);
+  }
+  if (inAvg != null) {
+    $("now-inflow").textContent = "inflow: " + Math.round(inAvg).toLocaleString() + " cfs (24 h avg, noisy)";
+  }
+}
+
+/* ---------- boot ---------- */
+(async function init() {
+  let live = true;
+  try {
+    await loadHistory();
+    $("status").textContent = "Live data from USACE · " + historyDays.length + " days shown · updated just now.";
+  } catch (e) {
+    live = false;
+    historyDays = SEED.map(([date, level]) => ({ date, level }));
+    currentLevel = historyDays[historyDays.length - 1].level;
+    $("status").innerHTML = '<span class="warn">⚠️ Live USACE data did not load — showing saved readings through Nov 27. Check connection and reload.</span>';
+  }
+  drawHistory();
+  let flows = { outAvg: null, inAvg: null };
+  if (live) { try { flows = await loadFlows(); } catch (e) { /* keep defaults */ } }
+  updateStatus(flows.outAvg, flows.inAvg);
+  /* Inflow default: implied by yesterday's real level change, not the noisy
+     USACE inflow series. inflow = outflow + (Δlevel × acres / 1.9835). */
+  if (historyDays.length >= 2) {
+    const dFt = historyDays[historyDays.length - 1].level - historyDays[historyDays.length - 2].level;
+    const out = flows.outAvg != null ? flows.outAvg : parseFloat($("in-outflow").value) || 0;
+    $("in-inflow").value = Math.max(0, Math.round(out + dFt * LAKE_ACRES / ACFT_PER_CFS_DAY));
+  }
+  try {
+    const rains = await loadRain();
+    rains.forEach((v, i) => { $("in-rain" + (i + 1)).value = v; });
+    if (rains.some(v => v > 0)) {
+      const n = $("rain-note");
+      n.style.display = "block";
+      n.innerHTML = "🌧️ Rain forecast loaded: <b>" + rains.map(v => v.toFixed(2) + " in").join(" · ") + "</b> over the next 3 days.";
+    }
+  } catch (e) {
+    const n = $("rain-note");
+    n.style.display = "block";
+    n.innerHTML = "⚠️ Rain forecast did not load — type the expected rain (inches) for the next 3 days yourself.";
+  }
+  drawForecast();
+  ["in-outflow", "in-inflow", "in-rain1", "in-rain2", "in-rain3", "in-rainfactor"]
+    .forEach(id => $(id).addEventListener("input", drawForecast));
+})();
+</script>
+</body>
+</html>
