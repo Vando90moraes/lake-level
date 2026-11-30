@@ -87,7 +87,7 @@
 
   <section>
     <h2>Lake level — last 30 days</h2>
-    <p class="hint">Daily 6 AM reading, updated automatically every time this page opens. Dashed lines: summer pool 490 ft and winter pool 483 ft.</p>
+    <p class="hint">Daily 6 AM reading. The last point is the latest reading, refreshed automatically every 30 minutes. Dashed lines: summer pool 490 ft and winter pool 483 ft.</p>
     <div class="chart-box"><canvas id="historyChart"></canvas></div>
     <div id="status">Loading data from USACE…</div>
   </section>
@@ -149,7 +149,10 @@ const SEED = [
 ];
 
 let historyDays = [];   // [{date:'2026-11-25', level:489.15}]
-let currentLevel = null;
+let currentLevel = null;  // latest hourly reading — what the cards and forecast start from
+let liveLevel = null, liveTimeMs = null, level24hAgo = null;
+let pageDateISO = "";
+let liveMode = false;
 let historyChart = null, forecastChart = null;
 
 /* Horizontal pool lines, drawn on both charts (registered the documented way). */
@@ -179,7 +182,21 @@ window.addEventListener("error", e => {
 const $ = id => document.getElementById(id);
 const fmtDate = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-US",
   { month: "short", day: "numeric", timeZone: "America/Chicago" });
+const fmtTime = ms => new Date(ms).toLocaleTimeString("en-US",
+  { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
+const fmtDateFromMs = ms => new Date(ms).toLocaleDateString("en-US",
+  { month: "short", day: "numeric", timeZone: "America/Chicago" });
 const fmtSigned = (v, d=1) => (v >= 0 ? "+" : "") + v.toFixed(d);
+/* Nearest good reading to a timestamp (for the 24 h-ago comparison). */
+function nearestValue(values, targetMs) {
+  let best = null, bestDist = Infinity;
+  for (const [ms, v, q] of values) {
+    if (q !== 0 || v == null) continue;
+    const dist = Math.abs(ms - targetMs);
+    if (dist < bestDist) { bestDist = dist; best = v; }
+  }
+  return best == null ? null : +best.toFixed(2);
+}
 
 async function fetchJSON(url) {
   const r = await fetch(url);
@@ -219,11 +236,41 @@ async function loadHistory() {
     fetchJSON(usaceURL(LEVEL_SERIES, begin, mid)),
     fetchJSON(usaceURL(LEVEL_SERIES, mid, end))
   ]);
-  const days = dailySixAM([...(a.values || []), ...(b.values || [])]);
+  const vals = [...(a.values || []), ...(b.values || [])];
+  const days = dailySixAM(vals);
   if (days.length < 5) throw new Error("too few readings");
   historyDays = days;
-  currentLevel = days[days.length - 1].level;
+  /* Latest hourly reading (not just 6 AM) + the value 24 h before it. */
+  const good = vals.filter(v => v[2] === 0 && v[1] != null);
+  const live = good[good.length - 1];
+  liveLevel = +live[1].toFixed(2);
+  liveTimeMs = live[0];
+  level24hAgo = nearestValue(vals, live[0] - 24 * 3600e3);
+  currentLevel = liveLevel;
   return days;
+}
+
+/* Refresh just the live reading (every 30 min while the page stays open). */
+async function refreshLive() {
+  if (todayISO() !== pageDateISO) { location.reload(); return; } // new day: full reload
+  try {
+    const now = new Date();
+    const d = await fetchJSON(usaceURL(LEVEL_SERIES,
+      new Date(now - 26 * 3600e3).toISOString(), now.toISOString()));
+    const vals = (d.values || []).filter(v => v[2] === 0 && v[1] != null);
+    if (!vals.length) return;
+    const live = vals[vals.length - 1];
+    liveLevel = +live[1].toFixed(2);
+    liveTimeMs = live[0];
+    level24hAgo = nearestValue(vals, live[0] - 24 * 3600e3);
+    currentLevel = liveLevel;
+    const flows = await loadFlows().catch(() => ({ outAvg: null, inAvg: null }));
+    updateStatus(flows.outAvg, flows.inAvg);
+    drawHistory();
+    drawForecast();
+    if (liveMode) $("status").textContent =
+      "Live data from USACE · " + historyDays.length + " days shown · updated " + fmtTime(Date.now()) + ".";
+  } catch (e) { /* keep the old values; the next refresh retries */ }
 }
 
 /* ---------- load flows (24 h averages) ---------- */
@@ -296,6 +343,8 @@ function forecastLevels(startLevel, outflow, inflow, rains, rainFactor) {
 function drawHistory() {
   const labels = historyDays.map(d => fmtDate(d.date));
   const data = historyDays.map(d => d.level);
+  /* Live "now" point: today's latest hourly reading, past the last 6 AM dot. */
+  if (liveLevel != null) { labels.push("Now"); data.push(liveLevel); }
   if (historyChart) historyChart.destroy();
   historyChart = new Chart($("historyChart"), {
     type: "line",
@@ -362,13 +411,23 @@ function recomputeInflow(outAvg) {
 /* ---------- status cards ---------- */
 function updateStatus(outAvg, inAvg) {
   $("now-level").textContent = currentLevel.toFixed(1) + " ft";
-  const last = historyDays[historyDays.length - 1];
-  $("now-time").textContent = "6 AM reading · " + fmtDate(last.date);
+  if (liveTimeMs != null) {
+    $("now-time").textContent = "Latest reading · " + fmtTime(liveTimeMs) + " · " + fmtDateFromMs(liveTimeMs);
+  } else {
+    const last = historyDays[historyDays.length - 1];
+    $("now-time").textContent = "6 AM reading · " + fmtDate(last.date);
+  }
   const vsPool = currentLevel - SUMMER_POOL;
   const poolEl = $("now-pool");
   poolEl.textContent = fmtSigned(vsPool, 1) + " ft";
   poolEl.className = "value " + (vsPool < 0 ? "down" : "up");
-  if (historyDays.length >= 2) {
+  if (level24hAgo != null) {
+    const chg = (currentLevel - level24hAgo) * 12;
+    const chgEl = $("now-change");
+    chgEl.textContent = fmtSigned(chg, 1) + " in";
+    chgEl.className = "value " + (chg < 0 ? "down" : "up");
+    $("now-change-sub").textContent = "since 24 hours ago";
+  } else if (historyDays.length >= 2) {
     const chg = (currentLevel - historyDays[historyDays.length - 2].level) * 12;
     const chgEl = $("now-change");
     chgEl.textContent = fmtSigned(chg, 1) + " in";
@@ -386,14 +445,19 @@ function updateStatus(outAvg, inAvg) {
 
 /* ---------- boot ---------- */
 (async function init() {
+  pageDateISO = todayISO();
   let live = true;
   try {
     await loadHistory();
+    liveMode = true;
     $("status").textContent = "Live data from USACE · " + historyDays.length + " days shown · updated just now.";
   } catch (e) {
     live = false;
     historyDays = SEED.map(([date, level]) => ({ date, level }));
-    currentLevel = historyDays[historyDays.length - 1].level;
+    liveLevel = historyDays[historyDays.length - 1].level;
+    liveTimeMs = new Date(historyDays[historyDays.length - 1].date + "T12:00:00").getTime();
+    level24hAgo = historyDays[historyDays.length - 2].level;
+    currentLevel = liveLevel;
     $("status").innerHTML = '<span class="warn">⚠️ Live USACE data did not load — showing saved readings through Nov 27. Check connection and reload.</span>';
   }
   try { drawHistory(); } catch (e) { $("status").innerHTML = '<span class="warn">⚠️ History chart failed to draw: ' + e.message + '</span>'; }
@@ -421,6 +485,8 @@ function updateStatus(outAvg, inAvg) {
     rainState[d] = parseFloat(e.target.value) || 0;
     drawForecast();
   });
+  /* Live refresh every 30 min while the page stays open (keeps your edits). */
+  if (live) setInterval(refreshLive, 30 * 60 * 1000);
 })();
 </script>
 </body>
