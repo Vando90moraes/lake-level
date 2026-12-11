@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Winch Watch — Elm Hill Marina</title>
+<link rel="icon" type="image/png" sizes="48x48" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1f5fa8">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Winch Watch">
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; background: #f2f6fb; color: #1c2b3a; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 16px; }
+  header { background: #1f5fa8; color: #fff; border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header .logo { height: 64px; width: auto; background: #fff; border-radius: 10px; padding: 5px 10px; }
+  header h1 { margin: 0 0 4px; font-size: 24px; }
+  header p { margin: 0; opacity: .9; font-size: 14px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card { background: #fff; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .card .label { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #6b7d90; }
+  .card .value { font-size: 26px; font-weight: 700; margin-top: 2px; }
+  .card .sub { font-size: 13px; color: #55677a; margin-top: 2px; }
+  section { background: #fff; border-radius: 12px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  section h2 { margin: 0 0 4px; font-size: 19px; }
+  section p.hint { margin: 0 0 12px; color: #55677a; font-size: 14px; }
+  .big { text-align: center; padding: 10px 0 4px; }
+  .big .inches { font-size: 64px; font-weight: 800; line-height: 1.05; }
+  .big .caption { font-size: 15px; color: #55677a; margin-top: 2px; }
+  .status { text-align: center; font-size: 18px; font-weight: 700; margin: 10px 0 4px; }
+  .ok { color: #1e7b34; } .close { color: #b26a00; } .act { color: #b3261e; }
+  .bar-wrap { margin: 22px 6px 6px; }
+  .bar { position: relative; height: 16px; border-radius: 8px;
+         background: linear-gradient(to right, #f3c1be 0%, #f7e3b8 25%, #cde8d2 50%, #f7e3b8 75%, #f3c1be 100%); }
+  .bar .center { position: absolute; left: 50%; top: -5px; width: 2px; height: 26px; background: #1c2b3a; }
+  .bar .marker { position: absolute; top: 50%; width: 22px; height: 22px; border-radius: 50%;
+                 background: #1f5fa8; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35);
+                 transform: translate(-50%, -50%); }
+  .bar-labels { display: flex; justify-content: space-between; font-size: 12px; color: #55677a; margin-top: 8px; }
+  .bar-labels .mid { text-align: center; }
+  button.reset { width: 100%; padding: 16px; font-size: 17px; font-weight: 700; color: #fff;
+                 background: #1f5fa8; border: none; border-radius: 12px; cursor: pointer; margin-bottom: 16px; }
+  button.reset:active { background: #174a82; }
+  button.more { width: 100%; padding: 11px; font-size: 15px; font-weight: 600; color: #1f5fa8;
+                background: #eef4fb; border: 1px solid #c4d8ec; border-radius: 10px; cursor: pointer; margin-top: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+  th, td { padding: 7px 8px; text-align: right; border-bottom: 1px solid #e3eaf1; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: #eef4fb; color: #1f5fa8; }
+  .down { color: #b3261e; } .up { color: #1e7b34; }
+  .note { background: #eef4fb; border: 1px solid #c4d8ec; border-radius: 8px; padding: 12px 14px; font-size: 14px; line-height: 1.5; }
+  .note b { color: #1f5fa8; }
+  footer { text-align: center; color: #6b7d90; font-size: 13px; padding: 8px 0 20px; line-height: 1.6; }
+  footer a { color: #1f5fa8; }
+  #status { font-size: 13px; color: #55677a; margin-top: 8px; text-align: center; }
+  .warn { color: #8a5a00; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <img class="logo" src="logo.png" alt="Sun Life Marinas — Elm Hill">
+    <div>
+      <h1>⚓ Winch Watch</h1>
+      <p>Elm Hill Marina &middot; Inches since the last winch adjustment &middot; Live from USACE</p>
+    </div>
+  </header>
+
+  <section>
+    <div class="big">
+      <div class="inches" id="big-inches">—</div>
+      <div class="caption" id="big-caption">loading the latest USACE reading…</div>
+    </div>
+    <div class="status" id="status-line"></div>
+    <div class="bar-wrap">
+      <div class="bar">
+        <div class="center"></div>
+        <div class="marker" id="bar-marker" style="left:50%"></div>
+      </div>
+      <div class="bar-labels">
+        <span>◀ Tighten<br>−12 in</span>
+        <span class="mid">Last<br>adjustment</span>
+        <span style="text-align:right">Loosen ▶<br>+12 in</span>
+      </div>
+    </div>
+    <div id="status">Loading data from USACE…</div>
+  </section>
+
+  <div class="cards">
+    <div class="card">
+      <div class="label">Current level</div>
+      <div class="value" id="now-level">—</div>
+      <div class="sub" id="now-time">—</div>
+    </div>
+    <div class="card">
+      <div class="label">Last adjustment</div>
+      <div class="value" id="reset-level">—</div>
+      <div class="sub" id="reset-time">—</div>
+    </div>
+    <div class="card">
+      <div class="label">Tighten at</div>
+      <div class="value" id="tighten-level">—</div>
+      <div class="sub" id="tighten-sub">—</div>
+    </div>
+    <div class="card">
+      <div class="label">Loosen at</div>
+      <div class="value" id="loosen-level">—</div>
+      <div class="sub" id="loosen-sub">—</div>
+    </div>
+  </div>
+
+  <button class="reset" id="reset-btn">🔧 I adjusted the winches — reset to current level</button>
+
+  <section>
+    <h2>Every USACE reading since the last adjustment</h2>
+    <p class="hint">Hourly readings, newest first. “Since adjustment” is the exact variation in inches at each reading; “Change” is the move from the previous reading.</p>
+    <table>
+      <thead><tr><th>Date / time</th><th>Level (ft)</th><th>Since adjustment (in)</th><th>Change (in)</th></tr></thead>
+      <tbody id="readings-body"></tbody>
+    </table>
+    <button class="more" id="more-btn" style="display:none">Show all readings since the adjustment</button>
+    <div class="note" style="margin-top:14px">
+      <b>How it works</b><br>
+      • The marina rule: adjust the winches only when the lake has moved <b>1 foot (12 inches)</b> since the last adjustment — tighten when it falls 12 in, loosen when it rises 12 in.<br>
+      • Right after you adjust the winches, tap the blue reset button. The page saves the current level on <b>this device</b> and starts counting from zero again.<br>
+      • The number updates with every hourly USACE reading, and the page refreshes itself every 30 minutes while it stays open.
+    </div>
+  </section>
+
+  <footer>
+    <a href="index.html">← Back to the lake level &amp; forecast</a><br>
+    Data: USACE CWMS Data API (station JPHT1), hourly readings &middot; The reset is saved on this device.
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* ---------- constants ---------- */
+const USACE = "https://cwms-data.usace.army.mil/cwms-data/timeseries";
+const LEVEL_SERIES = "JPHT1-J_PERCY_PRIEST.Elev-Pool.Inst.1Hour.0.dcp-rev";
+const STORE_KEY = "elmHillWinchReset";
+const MARK_IN = 12;        // adjust at ±12 inches (1 ft) since the last adjustment
+const CLOSE_IN = 9;        // "getting close" from 9 inches
+const TABLE_FIRST = 48;    // readings shown before "show all"
+const MAX_FETCH_DAYS = 14; // API caps at 500 values; 14 days hourly = 336
+/* Recorded adjustment used until the reset button is tapped on this device:
+   Dec 11, 2026, 1:00 PM CST, lake at 487.56 ft. */
+const SEED_RESET = { level: 487.56, timeMs: Date.UTC(2026, 11, 11, 19, 0) };
+
+let resetRef = loadReset();
+let readings = [];        // [{ms, level}] since the adjustment, oldest first
+let liveLevel = null, liveTimeMs = null;
+let showAll = false;
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const fmtTime = ms => new Date(ms).toLocaleTimeString("en-US",
+  { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
+const fmtDateTime = ms => new Date(ms).toLocaleDateString("en-US",
+  { month: "short", day: "numeric", timeZone: "America/Chicago" }) + ", " + fmtTime(ms);
+const fmtSigned = (v, d = 1) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
+const inchesSince = level => (level - resetRef.level) * 12;
+
+function loadReset() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const r = JSON.parse(raw);
+      if (typeof r.level === "number" && typeof r.timeMs === "number") return r;
+    }
+  } catch (e) { /* storage unavailable: fall back to the recorded adjustment */ }
+  return { ...SEED_RESET };
+}
+function saveReset(level, timeMs) {
+  resetRef = { level, timeMs };
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(resetRef)); } catch (e) { /* keep in memory */ }
+}
+
+/* ---------- data ---------- */
+async function fetchJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+async function loadReadings() {
+  const now = Date.now();
+  const begin = Math.max(resetRef.timeMs - 3600e3, now - MAX_FETCH_DAYS * 864e5);
+  const url = `${USACE}?name=${LEVEL_SERIES}&office=LRN&unit=EN`
+    + `&begin=${encodeURIComponent(new Date(begin).toISOString())}`
+    + `&end=${encodeURIComponent(new Date(now).toISOString())}`;
+  const d = await fetchJSON(url);
+  const good = (d.values || []).filter(v => v[2] === 0 && v[1] != null);
+  if (!good.length) throw new Error("no readings");
+  readings = good.map(v => ({ ms: v[0], level: +v[1].toFixed(2) }));
+  const live = readings[readings.length - 1];
+  liveLevel = live.level;
+  liveTimeMs = live.ms;
+}
+
+/* ---------- render ---------- */
+function render() {
+  if (liveLevel == null) return;
+  const inch = inchesSince(liveLevel);
+  const abs = Math.abs(inch);
+
+  const big = $("big-inches");
+  big.textContent = fmtSigned(inch) + " in";
+  big.className = "inches " + (abs >= MARK_IN ? "act" : abs >= CLOSE_IN ? "close" : "ok");
+  $("big-caption").textContent = abs < 0.05
+    ? "right at the last adjustment"
+    : abs.toFixed(1) + " inches " + (inch < 0 ? "below" : "above") + " the last adjustment";
+
+  const st = $("status-line");
+  if (inch <= -MARK_IN)      { st.textContent = "🔴 Time to tighten the winches"; st.className = "status act"; }
+  else if (inch >= MARK_IN)  { st.textContent = "🔴 Time to loosen the winches"; st.className = "status act"; }
+  else if (inch <= -CLOSE_IN){ st.textContent = "🟡 Getting close — tighten at −12 in (" + (MARK_IN - abs).toFixed(1) + " in to go)"; st.className = "status close"; }
+  else if (inch >= CLOSE_IN) { st.textContent = "🟡 Getting close — loosen at +12 in (" + (MARK_IN - abs).toFixed(1) + " in to go)"; st.className = "status close"; }
+  else                       { st.textContent = "🟢 OK — no adjustment needed"; st.className = "status ok"; }
+
+  const pct = 50 + Math.max(-MARK_IN, Math.min(MARK_IN, inch)) / MARK_IN * 50;
+  $("bar-marker").style.left = pct + "%";
+
+  $("now-level").textContent = liveLevel.toFixed(2) + " ft";
+  $("now-time").textContent = "latest reading · " + fmtDateTime(liveTimeMs);
+  $("reset-level").textContent = resetRef.level.toFixed(2) + " ft";
+  $("reset-time").textContent = fmtDateTime(resetRef.timeMs);
+  $("tighten-level").textContent = (resetRef.level - 1).toFixed(2) + " ft";
+  $("tighten-sub").textContent = inch <= -MARK_IN ? "reached — tighten now"
+    : (MARK_IN + inch).toFixed(1) + " in of fall to go";
+  $("loosen-level").textContent = (resetRef.level + 1).toFixed(2) + " ft";
+  $("loosen-sub").textContent = inch >= MARK_IN ? "reached — loosen now"
+    : (MARK_IN - inch).toFixed(1) + " in of rise to go";
+
+  /* Table: readings at/after the adjustment, newest first. */
+  const since = readings.filter(r => r.ms >= resetRef.timeMs - 1800e3);
+  const rows = since.map((r, i) => {
+    const prev = i > 0 ? since[i - 1].level : null;
+    const chg = prev == null ? null : (r.level - prev) * 12;
+    return { ...r, inch: inchesSince(r.level), chg };
+  }).reverse();
+  const shown = showAll ? rows : rows.slice(0, TABLE_FIRST);
+  $("readings-body").innerHTML = shown.map(r =>
+    "<tr><td>" + fmtDateTime(r.ms) + "</td><td>" + r.level.toFixed(2) + "</td>"
+    + '<td class="' + (r.inch < 0 ? "down" : r.inch > 0 ? "up" : "") + '">' + fmtSigned(r.inch) + "</td>"
+    + "<td>" + (r.chg == null ? "—" : fmtSigned(r.chg)) + "</td></tr>"
+  ).join("");
+  const moreBtn = $("more-btn");
+  if (rows.length > TABLE_FIRST && !showAll) {
+    moreBtn.style.display = "block";
+    moreBtn.textContent = "Show all " + rows.length + " readings since the adjustment";
+  } else {
+    moreBtn.style.display = "none";
+  }
+  $("status").textContent = "Live data from USACE · updated " + fmtTime(Date.now()) + ".";
+}
+
+/* ---------- actions ---------- */
+$("reset-btn").addEventListener("click", () => {
+  if (liveLevel == null) return;
+  const ok = confirm("Reset the winch reference to the current level (" + liveLevel.toFixed(2)
+    + " ft)?\n\nTap OK right after you adjust the winches. The count starts from zero again.");
+  if (!ok) return;
+  saveReset(liveLevel, liveTimeMs);
+  showAll = false;
+  loadReadings().then(render).catch(() => render());
+});
+$("more-btn").addEventListener("click", () => { showAll = true; render(); });
+
+window.addEventListener("error", e => {
+  const s = $("status");
+  if (s) s.innerHTML = '<span class="warn">⚠️ Page error: ' + (e.message || "unknown") + "</span>";
+});
+
+/* ---------- start ---------- */
+async function refresh() {
+  try { await loadReadings(); render(); }
+  catch (e) {
+    if (liveLevel == null)
+      $("status").innerHTML = '<span class="warn">⚠️ Could not reach USACE right now — retrying automatically.</span>';
+  }
+}
+refresh();
+setInterval(refresh, 30 * 60 * 1000);
+</script>
+</body>
+</html>
